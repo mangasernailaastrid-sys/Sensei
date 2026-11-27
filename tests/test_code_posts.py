@@ -3,11 +3,21 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from code_posts import CodePublisher, active_codes, code_embed
+from code_posts import CodePublisher, active_codes, code_embed, sync_status
 
 ENTRY = {'enabled': True, 'receiptId': 'custom:TEST', 'rerolls': 100, 'starcoins': 50}
 
 class CodeTests(unittest.IsolatedAsyncioTestCase):
+    def test_disabled_expired_and_reactivated_status(self):
+        embed = code_embed('TEST', ENTRY)
+        self.assertTrue(sync_status(embed, {'TEST': dict(ENTRY, enabled=False)}, 100))
+        self.assertIn('DISABLED', embed.fields[0].name)
+        self.assertFalse(sync_status(embed, {'TEST': dict(ENTRY, enabled=False)}, 100))
+        self.assertTrue(sync_status(embed, {'TEST': dict(ENTRY, expiresAt=99)}, 100))
+        self.assertIn('EXPIRED', embed.fields[0].name)
+        self.assertTrue(sync_status(embed, {'TEST': ENTRY}, 100))
+        self.assertEqual(embed.fields[0].name, '100 rerolls · 50 Starcoins')
+
     def test_active_only(self):
         registry = {'TEST': ENTRY, 'OFF': dict(ENTRY, enabled=False), 'OLD': dict(ENTRY, expiresAt=10),
                     'BAD': dict(ENTRY, rerolls=-1), 'GIVEMEREWARDS': ENTRY}

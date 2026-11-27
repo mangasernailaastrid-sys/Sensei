@@ -46,7 +46,7 @@ To test live, use Open Ticket with an ordinary member account, verify another or
 
 Sensei checks the live `Registry` entry in `BeAFighter_GlobalRedeemCodes_v1` every 30 seconds and posts active codes to `1571477912757075968`. Add read-only `universe-datastores.objects:read` access for this store to the same `ROBLOX_AUDIT_READ_KEY`; the existing `ROBLOX_GAME_LOGS_ENABLED=true` setting enables both readers. No game script changes are required. Studio test-only codes are never saved to the live registry and are not announced.
 
-Posts use the ALERT / REDEEM CODES embed, reward labels, copyable code blocks, and optional expiry dates. Disabled, expired, invalid, and retired codes are skipped. SQLite receipts and existing Sensei code embeds prevent repeated announcements after restarts or migration. Existing announcements remain as historical messages if a code later expires or is disabled. The bot needs View Channel, Send Messages, Embed Links, and Read Message History in the code channel.
+Posts use the ALERT / REDEEM CODES embed, reward labels, copyable code blocks, and optional expiry dates. Disabled, expired, invalid, and retired codes are skipped. SQLite receipts and existing Sensei code embeds prevent repeated announcements after restarts or migration. Existing announcements are labeled DISABLED or EXPIRED when that status appears in the live registry. The bot needs View Channel, Send Messages, Embed Links, and Read Message History in the code channel.
 
 The optional mirror routes game audit records to these channels:
 

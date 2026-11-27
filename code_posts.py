@@ -57,6 +57,29 @@ def code_embed(code, entry):
     return embed
 
 
+def sync_status(embed, registry, now):
+    changed = False
+    for index, field in enumerate(embed.fields):
+        match = re.search(r'```\s*([A-Za-z0-9_-]{1,64})\s*```', field.value)
+        if not match:
+            continue
+        entry = registry.get(match[1].upper())
+        if not isinstance(entry, dict):
+            continue
+        status = None
+        if entry.get('enabled') is False:
+            status = 'DISABLED'
+        elif type(entry.get('expiresAt')) in (int, float) and entry['expiresAt'] <= now:
+            status = 'EXPIRED'
+        name = re.sub(r'^⛔ (?:DISABLED|EXPIRED) — ', '', field.name)
+        if status:
+            name = f'⛔ {status} — {name}'
+        if name != field.name:
+            embed.set_field_at(index, name=name, value=field.value, inline=field.inline)
+            changed = True
+    return changed
+
+
 class CodePublisher:
     def __init__(self, bot, root):
         self.bot = bot
@@ -94,19 +117,21 @@ class CodePublisher:
         with closing(sqlite3.connect(self.db_path)) as db:
             known = {row[0] for row in db.execute('SELECT code FROM code_posts')}
         pending = [(code, entry) for code, entry in active_codes(registry, time.time()) if code not in known]
-        if not pending:
-            return 0
         # Reconcile Discord history even after a missing local database or lost response.
         existing = {}
         async for message in channel.history(limit=None):
             if message.author.id != self.bot.user.id:
                 continue
+            changed = False
             for embed in message.embeds:
                 if embed.title != '🎁 BE A FIGHTER — REDEEM CODES':
                     continue
+                changed = sync_status(embed, registry, time.time()) or changed
                 for field in embed.fields:
                     for value in re.findall(r'```\s*([A-Za-z0-9_-]{1,64})\s*```', field.value):
                         existing[value.upper()] = message.id
+            if changed:
+                await message.edit(embeds=message.embeds, allowed_mentions=discord.AllowedMentions.none())
         count = 0
         for code, entry in pending:
             if entry.get('expiresAt') and entry['expiresAt'] <= time.time():
