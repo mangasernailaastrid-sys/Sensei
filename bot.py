@@ -10,6 +10,7 @@ from discord import app_commands
 from dotenv import load_dotenv
 from tickets import OpenTicket, CloseTicket, ensure_panel
 from game_logs import GameLogMirror
+from code_posts import CodePublisher
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / '.env')
@@ -34,6 +35,7 @@ class Fighter(discord.Client):
         self.tree = app_commands.CommandTree(self)
         self.server_id = 0
         self.game_logs = None
+        self.code_posts = None
 
     async def setup_hook(self):
         self.add_view(OpenTicket())
@@ -43,8 +45,12 @@ class Fighter(discord.Client):
         await self.tree.sync(guild=guild)
         self.game_logs = GameLogMirror(self, ROOT)
         self.game_logs.start()
+        self.code_posts = CodePublisher(self, ROOT)
+        self.code_posts.start()
 
     async def close(self):
+        if self.code_posts:
+            await self.code_posts.close()
         if self.game_logs:
             await self.game_logs.close()
         await super().close()
