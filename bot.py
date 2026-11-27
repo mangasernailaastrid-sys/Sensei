@@ -9,6 +9,7 @@ import discord
 from discord import app_commands
 from dotenv import load_dotenv
 from tickets import OpenTicket, CloseTicket, ensure_panel
+from game_logs import GameLogMirror
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / '.env')
@@ -32,6 +33,7 @@ class Fighter(discord.Client):
         super().__init__(intents=intents, allowed_mentions=discord.AllowedMentions.none())
         self.tree = app_commands.CommandTree(self)
         self.server_id = 0
+        self.game_logs = None
 
     async def setup_hook(self):
         self.add_view(OpenTicket())
@@ -39,6 +41,13 @@ class Fighter(discord.Client):
         guild = discord.Object(id=self.server_id)
         self.tree.copy_global_to(guild=guild)
         await self.tree.sync(guild=guild)
+        self.game_logs = GameLogMirror(self, ROOT)
+        self.game_logs.start()
+
+    async def close(self):
+        if self.game_logs:
+            await self.game_logs.close()
+        await super().close()
 
     async def on_ready(self):
         log.info('BE A FIGHTER is online as %s', self.user)

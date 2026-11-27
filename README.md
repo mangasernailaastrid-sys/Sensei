@@ -1,6 +1,6 @@
 # BE A FIGHTER Discord bot
 
-Python bot for welcome messages and permission-checked moderation. Settings persist in a local SQLite database. No Roblox account or game data integration is included.
+Python bot for welcome messages, permission-checked moderation, support tickets, and an optional read-only Roblox game audit mirror. Settings and Discord log delivery receipts persist in a local SQLite database.
 
 ## Run in PyCharm
 
@@ -39,6 +39,24 @@ Members can have one open ticket at a time. Only members with one of the two sta
 To test live, use Open Ticket with an ordinary member account, verify another ordinary member cannot see it, then verify the creator cannot close it and staff can. An administrator account cannot test ordinary-member privacy.
 
 ## Verification commands
+
+## Roblox game logs (Sensei)
+
+The optional mirror posts to game-log channel **1575670701619281960**. It reads the game's `BeAFighter_CityCouncil_v1` audit records in universe **8695047515**. It cannot change roles, bans, balances, or transactions. Moderation and reward delivery do not depend on Discord being online.
+
+To enable after publishing the Council scripts:
+
+1. Create a Roblox Open Cloud API key restricted to this universe and the `BeAFighter_CityCouncil_v1` data store, with **read/get-entry** access only. Do not grant write permissions.
+2. Put the key in your local `.env` as `ROBLOX_AUDIT_READ_KEY`; set `ROBLOX_GAME_LOGS_ENABLED=true`. Never paste the key into chat, commit it, or put it in client scripts.
+3. Give Sensei View Channel, Send Messages, Embed Links, and Read Message History in the game-log channel, and restart the bot. Keep this staff audit channel private.
+
+The game commits an audit outbox alongside each account action. It retries archiving those events into UTC daily `audit_YYYY-MM-DD` records. The bot polls today's records every 30 seconds and rotates through the previous 30 days for late/recovered events. SQLite receipts suppress already-sent messages; uncertain sends are reconciled against channel history before retrying. Keep `settings.db` when restarting. After outages longer than 30 days, older game audit records remain available but need a manual backfill. No bot process or live log post is started by the offline tests.
+
+Staff salaries and giveaways are currently **disabled**, awaiting owner-approved amounts and recipient limits. There is no automatic payout yet. The proposed workflow keeps personal salary and giveaway balances separate, blocks self/staff giveaways, and uses durable transfer receipts so retries do not duplicate rewards. Discord receives transaction status and IDs once configured.
+
+Reference: [Roblox Open Cloud data store requests](https://create.roblox.com/docs/cloud/guides/data-stores/request-handling).
+
+### Offline tests
 
 Run `python -m unittest discover -s tests -v` for offline role-guard tests. Live verification needs your own Discord bot credentials and a test server: check `/help`, configure and preview welcomes, have a test account join, confirm ordinary members cannot moderate, and test moderation with a consenting test account below the moderator and bot roles.
 
