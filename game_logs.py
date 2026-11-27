@@ -12,7 +12,32 @@ import aiohttp
 import discord
 
 log = logging.getLogger('fighter.game_logs')
-CHANNEL_ID = 1575670701619281960
+LOG_CHANNELS = {
+    'giveaway': 1575819615055912990,
+    'allowance': 1575819661109493770,
+    'moderation': 1575819702456950814,
+    'roles': 1575819762536161352,
+    'system': 1575820002697810070,
+}
+
+
+def event_channel_id(event):
+    action = event['action'].lower()
+    extra = event.get('extra')
+    status = str(extra.get('status', '')).lower() if isinstance(extra, dict) else ''
+    if status in {'failed', 'error', 'rejected'} or any(word in action for word in ('failed', 'error')):
+        return LOG_CHANNELS['system']
+    if action.startswith('giveaway'):
+        return LOG_CHANNELS['giveaway']
+    if any(word in action for word in ('salary', 'allowance', 'budget', 'personal')):
+        return LOG_CHANNELS['allowance']
+    if action in {'role', 'promote', 'demote'}:
+        return LOG_CHANNELS['roles']
+    if action in {'warn', 'mute', 'unmute', 'kick', 'tempban', 'ban', 'unban', 'spectate', 'claim', 'escalate', 'closecase', 'teleport', 'bring', 'respawn', 'recordappeal', 'report'}:
+        return LOG_CHANNELS['moderation']
+    return LOG_CHANNELS['system']
+
+
 UNIVERSE_ID = 8695047515
 STORE = 'BeAFighter_CityCouncil_v1'
 
@@ -40,16 +65,23 @@ def validated_events(payload):
 
 def event_embed(event):
     safe = lambda value: discord.utils.escape_markdown(str(value))[:900]
+    extra = event.get('extra')
     embed = discord.Embed(title='SENSEI · GAME AUDIT', color=0x829BCB,
                           timestamp=datetime.fromtimestamp(event['at'], timezone.utc))
     embed.add_field(name='Action', value=safe(event['action']), inline=False)
     for label, key in (('Staff / system', 'actor'), ('Recipient / target', 'target')):
         value = event[key]
-        embed.add_field(name=label, value=f'[Roblox user {value}](https://www.roblox.com/users/{value}/profile)' if value else 'System')
+        username = extra.get(key + 'Name') if isinstance(extra, dict) else None
+        identity = f"@{safe(username)} · {value}" if username else f"Roblox user {value}"
+        embed.add_field(name=label, value=f'[{identity}](https://www.roblox.com/users/{value}/profile)' if value else 'System')
     embed.add_field(name='Reason', value=safe(event.get('reason') or '—'), inline=False)
-    extra = event.get('extra')
     if isinstance(extra, dict):
-        for key, label in (('rerolls', 'Rerolls'), ('starcoins', 'Starcoins'), ('status', 'Delivery status'), ('transactionId', 'Transaction ID')):
+        for key, label in (('rerolls', 'Rerolls'), ('starcoins', 'Starcoins'), ('status', 'Delivery status'),
+                           ('remainingGiveRR', 'Remaining giveaway rerolls'),
+                           ('remainingGiveCoins', 'Remaining giveaway Starcoins'),
+                           ('budgetMonth', 'Budget month (Singapore)'),
+                           ('transferMonth', 'Transfer month (Singapore)'),
+                           ('deliveryMessage', 'Delivery details'), ('transactionId', 'Transaction ID')):
             if key in extra:
                 embed.add_field(name=label, value=safe(extra[key]), inline=key != 'transactionId')
     elif extra:
@@ -98,22 +130,22 @@ class GameLogMirror:
             db.commit()
 
     async def deliver(self, channel, event):
-        previous = self.state(event['id'])
+        receipt_id = f"{channel.id}:{event['id']}"
+        previous = self.state(receipt_id)
         if previous and previous[0] == 'sent':
             return
         footer = f"Game event: {event['id']}"
-        if previous:
-            # A timeout may mean Discord accepted the message. Reconcile before retrying.
-            after = datetime.fromtimestamp(previous[1] - 5, timezone.utc)
-            async for message in channel.history(limit=None, after=after):
-                if message.author.id == self.bot.user.id and any(e.footer.text == footer for e in message.embeds):
-                    self.mark(event['id'], 'sent', previous[1], message.id)
-                    return
+        # A timeout may mean Discord accepted the message. Reconcile before retrying.
+        after = datetime.fromtimestamp((previous[1] if previous else event['at']) - 5, timezone.utc)
+        async for message in channel.history(limit=None, after=after):
+            if message.author.id == self.bot.user.id and any(e.footer.text == footer for e in message.embeds):
+                self.mark(receipt_id, 'sent', previous[1] if previous else event['at'], message.id)
+                return
         started = previous[1] if previous else datetime.now(timezone.utc).timestamp()
-        self.mark(event['id'], 'sending', started)
-        nonce = int.from_bytes(hashlib.sha256(event['id'].encode()).digest()[:8], 'big')
+        self.mark(receipt_id, 'sending', started)
+        nonce = int.from_bytes(hashlib.sha256(receipt_id.encode()).digest()[:8], 'big')
         message = await channel.send(embed=event_embed(event), allowed_mentions=discord.AllowedMentions.none(), nonce=nonce)
-        self.mark(event['id'], 'sent', started, message.id)
+        self.mark(receipt_id, 'sent', started, message.id)
 
     async def fetch(self, session, day):
         url = f'https://apis.roblox.com/datastores/v1/universes/{UNIVERSE_ID}/standard-datastores/datastore/entries/entry'
@@ -132,18 +164,16 @@ class GameLogMirror:
         async with aiohttp.ClientSession(timeout=timeout) as session:
             while not self.bot.is_closed():
                 try:
-                    channel = self.bot.get_channel(CHANNEL_ID) or await self.bot.fetch_channel(CHANNEL_ID)
-                    if not isinstance(channel, discord.TextChannel) or channel.guild.id != self.bot.server_id:
-                        raise RuntimeError('Game log channel is not a text channel in the configured server')
-                    perms = channel.permissions_for(channel.guild.me)
-                    if not all((perms.view_channel, perms.send_messages, perms.embed_links, perms.read_message_history)):
-                        raise RuntimeError('Game logs need View Channel, Send Messages, Embed Links and Read Message History')
                     # Poll today every time; rotate older days to recover late writes and restarts.
                     days = [0, 1 + self.cursor % 30]
                     self.cursor += 1
                     for age in days:
                         day = (datetime.now(timezone.utc) - timedelta(days=age)).strftime('%Y-%m-%d')
                         for event in await self.fetch(session, day):
+                            destination = event_channel_id(event)
+                            channel = self.bot.get_channel(destination) or await self.bot.fetch_channel(destination)
+                            if not isinstance(channel, discord.TextChannel) or channel.guild.id != self.bot.server_id:
+                                raise RuntimeError('Invalid game log destination')
                             await self.deliver(channel, event)
                 except asyncio.CancelledError:
                     raise

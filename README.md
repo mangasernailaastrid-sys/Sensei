@@ -42,7 +42,17 @@ To test live, use Open Ticket with an ordinary member account, verify another or
 
 ## Roblox game logs (Sensei)
 
-The optional mirror posts to game-log channel **1575670701619281960**. It reads the game's `BeAFighter_CityCouncil_v1` audit records in universe **8695047515**. It cannot change roles, bans, balances, or transactions. Moderation and reward delivery do not depend on Discord being online.
+The optional mirror routes game audit records to these channels:
+
+| Category | Channel ID |
+| --- | --- |
+| Giveaways | `1575819615055912990` |
+| Staff salaries and allowances | `1575819661109493770` |
+| Moderation | `1575819702456950814` |
+| Staff roles | `1575819762536161352` |
+| Failed deliveries and unrecognized audit actions | `1575820002697810070` |
+
+It reads the game's `BeAFighter_CityCouncil_v1` audit records in universe **8695047515**. It cannot change roles, bans, balances, or transactions. Moderation and reward delivery do not depend on Discord being online. Each destination needs View Channel, Send Messages, Embed Links, and Read Message History. Delivery receipts are scoped to each channel; existing posts are checked before sending to avoid duplicates after migration or a restart.
 
 To enable after publishing the Council scripts:
 
