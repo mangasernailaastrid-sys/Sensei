@@ -14,6 +14,7 @@ import discord
 from game_logs import UNIVERSE_ID
 
 CHANNEL_ID = 1571477912757075968
+CODE_ROLE_ID = 1575831225325588510
 STORE = 'BeAFighter_GlobalRedeemCodes_v1'
 log = logging.getLogger('fighter.code_posts')
 
@@ -139,7 +140,11 @@ class CodePublisher:
             message_id = existing.get(code)
             if message_id is None:
                 nonce = int.from_bytes(hashlib.sha256(f'code:{CHANNEL_ID}:{code}'.encode()).digest()[:8], 'big')
-                message = await channel.send(embed=code_embed(code, entry), allowed_mentions=discord.AllowedMentions.none(), nonce=nonce)
+                message = await channel.send(
+                    content=f'<@&{CODE_ROLE_ID}>', embed=code_embed(code, entry),
+                    allowed_mentions=discord.AllowedMentions(
+                        everyone=False, users=False, roles=[discord.Object(id=CODE_ROLE_ID)], replied_user=False),
+                    nonce=nonce)
                 message_id = message.id
                 count += 1
             with closing(sqlite3.connect(self.db_path)) as db:

@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from code_posts import CodePublisher, active_codes, code_embed, sync_status
+from code_posts import CODE_ROLE_ID, CodePublisher, active_codes, code_embed, sync_status
 
 ENTRY = {'enabled': True, 'receiptId': 'custom:TEST', 'rerolls': 100, 'starcoins': 50}
 
@@ -40,6 +40,26 @@ class CodeTests(unittest.IsolatedAsyncioTestCase):
             await publisher.publish(channel, {'TEST': ENTRY, 'NEW': ENTRY})
             channel.send.assert_awaited_once()
             self.assertFalse(channel.send.call_args.kwargs['allowed_mentions'].everyone)
+            self.assertEqual(channel.send.call_args.kwargs['content'], f'<@&{CODE_ROLE_ID}>')
+            mentions = channel.send.call_args.kwargs['allowed_mentions']
+            self.assertEqual([r.id for r in mentions.roles], [CODE_ROLE_ID])
+            self.assertFalse(mentions.users)
+
+    async def test_status_edits_never_ping(self):
+        with tempfile.TemporaryDirectory() as root:
+            bot = SimpleNamespace(user=SimpleNamespace(id=7))
+            publisher = CodePublisher(bot, Path(root))
+            message = SimpleNamespace(author=bot.user, id=42,
+                                      embeds=[code_embed('TEST', ENTRY)], edit=AsyncMock())
+            async def history(**kwargs):
+                yield message
+            channel = SimpleNamespace(history=history, send=AsyncMock())
+            await publisher.publish(channel, {'TEST': dict(ENTRY, enabled=False)})
+            await publisher.publish(channel, {'TEST': ENTRY})
+            channel.send.assert_not_awaited()
+            self.assertEqual(message.edit.await_count, 2)
+            for call in message.edit.call_args_list:
+                self.assertEqual(call.kwargs['allowed_mentions'].to_dict(), {'parse': []})
 
     async def test_history_failure_prevents_blind_send(self):
         with tempfile.TemporaryDirectory() as root:
